@@ -220,7 +220,7 @@ jobs:
 
               bench --site test.localhost list-apps
               bench --site test.localhost set-config allow_tests true
-              # Upstream bench run-tests loads generic T-SINV-00012 records missing optima_zatca's mandatory commercial_register field.
+              # Upstream bench run-tests loads generic T-SINV-00012 records missing optima_zatca mandatory commercial_register field.
               # bench --site test.localhost run-tests --app optima_zatca
               # bench --site test.localhost run-tests --app helpdesk
             '
