@@ -57,6 +57,7 @@ jobs:
           else
             python3 scripts/build_apps_json.py config/apps.jsonc apps.json
           fi
+          python3 -c "import json; d=json.load(open('apps.json')); assert isinstance(d, list) and len(d) > 0; print('Validated apps.json:', len(d), 'apps')"
 
       - name: Lint shell scripts (shellcheck)
         run: |
@@ -116,8 +117,8 @@ jobs:
             FRAPPE_BRANCH=${{ env.FRAPPE_BRANCH }}
             PYTHON_VERSION=${{ env.PYTHON_VERSION }}
             NODE_VERSION=${{ env.NODE_VERSION }}
-          secrets: |
-            apps_json=./apps.json
+          secret-files: |
+            apps_json=${{ github.workspace }}/apps.json
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
