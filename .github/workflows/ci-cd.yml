@@ -35,8 +35,8 @@ jobs:
       packages: write
     outputs:
       image_ref: ${{ steps.img.outputs.ref }}
-      image_tag: v16-${{ env.TARGET_ARCH }}-${{ github.sha }}
-      target_arch: ${{ env.TARGET_ARCH }}
+      image_tag: ${{ steps.img.outputs.tag }}
+      target_arch: ${{ steps.img.outputs.arch }}
 
     steps:
       # [VERIFY LIVE] Replace every @vX tag below with its immutable 40-char commit SHA (post CVE-2026-33634).
@@ -95,9 +95,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Lowercase image ref
+      - name: Lowercase image ref and export metadata
         id: img
-        run: echo "ref=$(echo '${{ env.IMAGE_NAME }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "ref=$(echo '${{ env.IMAGE_NAME }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+          echo "tag=v16-${TARGET_ARCH}-${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          echo "arch=${TARGET_ARCH}" >> "$GITHUB_OUTPUT"
 
       - name: Build & push native immutable image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
@@ -137,19 +140,6 @@ jobs:
       contents: read
       packages: read
     services:
-      mariadb:
-        image: mariadb:11.8
-        env:
-          MARIADB_ROOT_PASSWORD: ci_root_password
-        args: >-
-          --character-set-server=utf8mb4
-          --collation-server=utf8mb4_unicode_ci
-          --skip-character-set-client-handshake
-          --skip-innodb-read-only-compressed
-        ports: [3306:3306]
-        options: >-
-          --health-cmd="healthcheck.sh --connect --innodb_initialized"
-          --health-interval=10s --health-timeout=5s --health-retries=10
       redis-cache:
         image: redis:7-alpine
         ports: [6379:6379]
@@ -169,6 +159,25 @@ jobs:
 
       - name: Pull immutable image
         run: docker pull "${{ needs.security-and-build.outputs.image_ref }}:${{ needs.security-and-build.outputs.image_tag }}"
+
+      - name: Start MariaDB 11.8 with Frappe flags
+        run: |
+          docker run -d --name ci-mariadb --network host \
+            -e MARIADB_ROOT_PASSWORD=ci_root_password \
+            mariadb:11.8 \
+            --character-set-server=utf8mb4 \
+            --collation-server=utf8mb4_unicode_ci \
+            --skip-character-set-client-handshake \
+            --skip-innodb-read-only-compressed
+          for i in $(seq 1 30); do
+            if docker exec ci-mariadb healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1; then
+              echo "MariaDB ready!"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs ci-mariadb
+          exit 1
 
       - name: Disposable site install & smoke/bench tests
         run: |
