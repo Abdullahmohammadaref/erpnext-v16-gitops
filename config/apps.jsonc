@@ -39,9 +39,9 @@
   }
 
   // === DaaD Arabic Translation + Almarai Font + SAR Symbol (OPTIONAL) ===
-  // WARNING: Conflicting docs between DaaD README ("do NOT use with Optima ZATCA")
-  // and Optima ZATCA README (references DaaD). Keep disabled until staging verifies
-  // whether your pinned optima_zatca commit already bundles Arabic desk + Almarai font.
+  // NOTE: Optima ZATCA's README recommends DaaD for Arabic ERPNext translations,
+  // Almarai font, and the SAR symbol. Keep disabled until staging verifies
+  // compatibility with the pinned optima_zatca tag (v4.1.4).
   // ,
   // {
   //   "url": "https://github.com/itsystematic/daad.git",

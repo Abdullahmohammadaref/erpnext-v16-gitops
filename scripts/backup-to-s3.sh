@@ -23,9 +23,21 @@ fi
 COMPOSE_PROJECT="${PROJECT:-erpnext-prod}"
 COMPOSE_FILE="$REPO_DIR/docker-compose.rendered.yml"
 LOCAL_BACKUP_KEEP_DAYS="${LOCAL_BACKUP_KEEP_DAYS:-2}"
+BACKUP_PREFIX="${BACKUP_PREFIX:-prod}"
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 TMP_DIR="$(mktemp -d /tmp/erpnext-bk-XXXXXX)"
-trap 'rm -rf "$TMP_DIR"' EXIT
+cleanup() {
+  rm -rf "$TMP_DIR"
+}
+on_error() {
+  local rc=$?
+  if [ -n "${BACKUP_HEALTHCHECK_URL:-}" ]; then
+    curl -fsS -m 10 "${BACKUP_HEALTHCHECK_URL}/fail" >/dev/null 2>&1 || true
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT
+trap on_error ERR
 
 # Import GPG public key into ephemeral keyring (private key stays offline!)
 export GNUPGHOME="$TMP_DIR/gnupg"
@@ -49,13 +61,13 @@ if [ -z "$BACKUP_PATH" ]; then
   echo "ERROR: No database dump found after bench backup!" >&2
   exit 1
 fi
-BACKUP_PREFIX="$(basename "$BACKUP_PATH" | sed 's/-database\.sql\.gz$//')"
+BACKUP_STEM="$(basename "$BACKUP_PATH" | sed 's/-database\.sql\.gz$//')"
 BACKUP_DIR_IN_CONTAINER="sites/${SITE_NAME}/private/backups"
 
 mkdir -p "$TMP_DIR/payload"
 echo "=== [2/4] Copying backup artifacts ==="
 docker compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE" cp \
-  "backend:/home/frappe/frappe-bench/${BACKUP_DIR_IN_CONTAINER}/${BACKUP_PREFIX}-database.sql.gz" \
+  "backend:/home/frappe/frappe-bench/${BACKUP_DIR_IN_CONTAINER}/${BACKUP_STEM}-database.sql.gz" \
   "$TMP_DIR/payload/"
 
 if [ "$MODE" = "full" ]; then
@@ -65,12 +77,12 @@ if [ "$MODE" = "full" ]; then
 
   for suffix in "-files.tar" "-private-files.tar"; do
     if docker compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE" exec -T backend \
-      test -f "${BACKUP_DIR_IN_CONTAINER}/${BACKUP_PREFIX}${suffix}"; then
+      test -f "${BACKUP_DIR_IN_CONTAINER}/${BACKUP_STEM}${suffix}"; then
       docker compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE" cp \
-        "backend:/home/frappe/frappe-bench/${BACKUP_DIR_IN_CONTAINER}/${BACKUP_PREFIX}${suffix}" \
+        "backend:/home/frappe/frappe-bench/${BACKUP_DIR_IN_CONTAINER}/${BACKUP_STEM}${suffix}" \
         "$TMP_DIR/payload/"
     else
-      echo "WARN: ${BACKUP_PREFIX}${suffix} not present (empty/new site)." >&2
+      echo "WARN: ${BACKUP_STEM}${suffix} not present (empty/new site)." >&2
     fi
   done
 fi

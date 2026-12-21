@@ -23,8 +23,13 @@ fi
 
 COMPOSE_PROJECT="${PROJECT:-erpnext-prod}"
 COMPOSE_FILE="$REPO_DIR/docker-compose.rendered.yml"
-OLD_TAG="$CUSTOM_TAG"
+OLD_TAG="${CUSTOM_TAG:-}"
 MIGRATION_STARTED=0
+STACK_UPDATED=0
+PROFILE_ARGS=()
+if [ "${ENABLE_MONITORING:-false}" = "true" ]; then
+  PROFILE_ARGS=(--profile monitoring)
+fi
 
 on_error() {
   local rc=$?
@@ -46,6 +51,10 @@ else:
     text = text.rstrip() + f"\nCUSTOM_TAG={tag}\n"
 p.write_text(text)
 PY
+    make render-compose || true
+    if [ "$STACK_UPDATED" -eq 1 ]; then
+      docker compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE" "${PROFILE_ARGS[@]}" up -d --remove-orphans || true
+    fi
     docker compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE" exec -T backend \
       bench --site "$SITE_NAME" set-maintenance-mode off || true
   fi
@@ -78,11 +87,14 @@ make render-compose
 make compose-check
 
 echo "=== [5/7] Pull immutable image & recreate stack ==="
-if [ -n "${GHCR_READ_TOKEN:-}" ] && [ -n "${GHCR_USERNAME:-}" ]; then
-  printf '%s' "$GHCR_READ_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
+if [ "${PULL_POLICY:-missing}" != "never" ]; then
+  if [ -n "${GHCR_READ_TOKEN:-}" ] && [ -n "${GHCR_USERNAME:-}" ]; then
+    printf '%s' "$GHCR_READ_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
+  fi
+  docker compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE" pull
 fi
-docker compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE" pull
-docker compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE" up -d --remove-orphans
+STACK_UPDATED=1
+docker compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE" "${PROFILE_ARGS[@]}" up -d --remove-orphans
 
 echo "Waiting for backend TCP readiness..."
 for i in $(seq 1 24); do

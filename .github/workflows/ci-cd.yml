@@ -33,6 +33,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      pull-requests: read
     outputs:
       image_ref: ${{ steps.img.outputs.ref }}
       image_tag: ${{ steps.img.outputs.tag }}
@@ -72,18 +73,42 @@ jobs:
           git -C frappe_docker fetch --depth 1 origin "${{ env.FRAPPE_DOCKER_REF }}"
           git -C frappe_docker checkout "${{ env.FRAPPE_DOCKER_REF }}"
           cp .env.example .env.ci
-          ARCH_FLAG=""
-          if [ "${{ env.TARGET_ARCH }}" = "arm64" ]; then
-            ARCH_FLAG="-f docker/compose.arm64.yaml"
+          for arch in amd64 arm64; do
+            for ram in 4g 8g 16g; do
+              FILES=(
+                -f frappe_docker/compose.yaml
+                -f frappe_docker/overrides/compose.mariadb.yaml
+                -f frappe_docker/overrides/compose.redis.yaml
+                -f docker/compose.https.yaml
+                -f docker/compose.override.yaml
+                -f docker/compose.db.yaml
+              )
+              if [ "$ram" = "4g" ]; then
+                FILES+=(-f docker/compose.profile-4g.yaml -f docker/compose.db-4g.yaml)
+              elif [ "$ram" = "16g" ]; then
+                FILES+=(-f docker/compose.profile-16g.yaml -f docker/compose.db-16g.yaml)
+              fi
+              if [ "$arch" = "arm64" ]; then
+                FILES+=(-f docker/compose.arm64.yaml -f docker/compose.db-arm64.yaml)
+              fi
+              echo "Checking USE_EXTERNAL_DB=false arch=$arch ram=$ram"
+              docker compose --env-file .env.ci "${FILES[@]}" config --quiet
+            done
+          done
+
+          echo "Checking USE_EXTERNAL_DB=true (must have no db service)"
+          EXT_FILES=(
+            -f frappe_docker/compose.yaml
+            -f docker/compose.external-db.yaml
+            -f frappe_docker/overrides/compose.redis.yaml
+            -f docker/compose.https.yaml
+            -f docker/compose.override.yaml
+          )
+          docker compose --env-file .env.ci "${EXT_FILES[@]}" config --quiet
+          if docker compose --env-file .env.ci "${EXT_FILES[@]}" config --services | grep -qx 'db'; then
+            echo "ERROR: 'db' service must not exist when USE_EXTERNAL_DB=true" >&2
+            exit 1
           fi
-          docker compose --env-file .env.ci \
-            -f frappe_docker/compose.yaml \
-            -f frappe_docker/overrides/compose.mariadb.yaml \
-            -f frappe_docker/overrides/compose.redis.yaml \
-            -f docker/compose.https.yaml \
-            -f docker/compose.override.yaml \
-            $ARCH_FLAG \
-            config --quiet
 
       - name: Free runner disk space
         run: |
@@ -254,8 +279,9 @@ jobs:
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           fingerprint: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
           port: ${{ secrets.DEPLOY_PORT || 22 }}
+          envs: IMAGE_TAG
           script_stop: true
           script: |
             cd /opt/erpnext
             git pull --ff-only origin main
-            ./scripts/deploy-safe.sh "${{ env.IMAGE_TAG }}"
+            ./scripts/deploy-safe.sh "$IMAGE_TAG"

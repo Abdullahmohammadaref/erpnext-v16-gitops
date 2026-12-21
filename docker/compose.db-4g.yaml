@@ -1,0 +1,14 @@
+# In-stack MariaDB 11.8 override for 4 GB RAM tier (included only when USE_EXTERNAL_DB=false).
+services:
+  db:
+    mem_limit: 1280m
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      - --skip-innodb-read-only-compressed
+      - --innodb-buffer-pool-size=512M
+      - --innodb-log-file-size=128M
+      - --max-connections=100
+      - --slow-query-log=1
+      - --long-query-time=2

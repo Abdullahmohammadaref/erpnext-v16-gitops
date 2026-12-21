@@ -44,7 +44,7 @@ echo "=== [3/5] Copying artifacts into backend container ==="
 docker compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE" exec -T backend mkdir -p /tmp/restore
 docker compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE" cp "$SQL_FILE" backend:/tmp/restore/db.sql.gz
 
-RESTORE_CMD="bench --site '${SITE_NAME}' restore /tmp/restore/db.sql.gz --force --db-root-password \"\$MARIADB_ROOT_PW\""
+RESTORE_CMD="bench --site '${SITE_NAME}' restore --force --db-root-password \"\$MARIADB_ROOT_PW\""
 if [ -n "$PUB_FILE" ]; then
   docker compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE" cp "$PUB_FILE" backend:/tmp/restore/public.tar
   RESTORE_CMD+=" --with-public-files /tmp/restore/public.tar"
@@ -53,6 +53,9 @@ if [ -n "$PRIV_FILE" ]; then
   docker compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE" cp "$PRIV_FILE" backend:/tmp/restore/private.tar
   RESTORE_CMD+=" --with-private-files /tmp/restore/private.tar"
 fi
+RESTORE_CMD+=" /tmp/restore/db.sql.gz"
+docker compose -p "$COMPOSE_PROJECT" -f "$COMPOSE_FILE" exec -T -u 0 backend \
+  bash -c "chown -R frappe:frappe /tmp/restore && chmod 700 /tmp/restore"
 
 echo "=== [4/5] Restoring database & files (password via env, not host argv) ==="
 export MARIADB_ROOT_PW="$MARIADB_ROOT_PASSWORD"

@@ -14,8 +14,6 @@ services:
     platform: linux/arm64
   scheduler:
     platform: linux/arm64
-  db:
-    platform: linux/arm64
   redis-cache:
     platform: linux/arm64
   redis-queue:
