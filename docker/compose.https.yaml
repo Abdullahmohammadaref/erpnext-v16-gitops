@@ -1,0 +1,83 @@
+# Standalone Traefik v3.8 HTTPS override — replaces frappe_docker/overrides/compose.https.yaml
+# so proxy NEVER mounts /var/run/docker.sock directly and preserves underscoreHeadersStrategy=delete.
+services:
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:3.4
+    restart: unless-stopped
+    # Required by Tecnativa on SELinux/AppArmor hosts to access docker.sock cleanly.
+    # Only read-only GET endpoints needed by Traefik are enabled; POST=0 blocks writes.
+    privileged: true
+    environment:
+      CONTAINERS: 1
+      NETWORKS: 1
+      SERVICES: 1
+      TASKS: 1
+      POST: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - socket_proxy
+    mem_limit: 64m
+    logging: &proxy-logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  proxy:
+    image: traefik:v3.8
+    restart: unless-stopped
+    depends_on:
+      - docker-socket-proxy
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - default
+      - socket_proxy
+    command:
+      - --providers.docker=true
+      - --providers.docker.endpoint=tcp://docker-socket-proxy:2375
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.underscoreHeadersStrategy=delete
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.http.underscoreHeadersStrategy=delete
+      - --certificatesResolvers.main-resolver.acme.httpChallenge=true
+      - --certificatesResolvers.main-resolver.acme.httpChallenge.entrypoint=web
+      - --certificatesResolvers.main-resolver.acme.email=${LETSENCRYPT_EMAIL:?LETSENCRYPT_EMAIL not set}
+      - --certificatesResolvers.main-resolver.acme.storage=/letsencrypt/acme.json
+    ports:
+      - "${HTTP_PUBLISH_PORT:-80}:80"
+      - "${HTTPS_PUBLISH_PORT:-443}:443"
+    volumes:
+      - cert-data:/letsencrypt
+    mem_limit: 192m
+    logging: *proxy-logging
+
+  frontend:
+    environment:
+      TRUST_UPSTREAM_FORWARDED_PROTO: ${TRUST_UPSTREAM_FORWARDED_PROTO:-on}
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.frontend.loadbalancer.server.port=${NGINX_LISTEN_PORT:-8080}"
+      - "traefik.http.routers.frontend-http.entrypoints=websecure"
+      - "traefik.http.routers.frontend-http.tls.certresolver=main-resolver"
+      - "traefik.http.routers.frontend-http.rule=${SITES_RULE:?SITES_RULE not set}"
+      - "traefik.http.routers.frontend-http.priority=10"
+      - "traefik.http.routers.frontend-http.middlewares=sec-headers,api-ratelimit,api-inflight,max-body"
+      # Dedicated stricter router for login brute-force protection
+      - "traefik.http.routers.frontend-login.entrypoints=websecure"
+      - "traefik.http.routers.frontend-login.tls.certresolver=main-resolver"
+      - "traefik.http.routers.frontend-login.rule=(${SITES_RULE}) && PathPrefix(`/api/method/login`)"
+      - "traefik.http.routers.frontend-login.priority=100"
+      - "traefik.http.routers.frontend-login.service=frontend"
+      - "traefik.http.routers.frontend-login.middlewares=sec-headers,login-ratelimit,max-body"
+
+networks:
+  socket_proxy:
+    internal: true
+
+volumes:
+  cert-data:

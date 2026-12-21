@@ -1,0 +1,113 @@
+# Hardened 8 GB single-node baseline (sum of limits ~7.1 GB incl. proxy, leaving OS + burst cushion).
+# Layer compose.profile-4g.yaml or compose.profile-16g.yaml after this file for other RAM tiers.
+services:
+  configurator:
+    restart: "no"
+    security_opt:
+      - no-new-privileges:true
+    logging: &default-logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  frontend:
+    restart: unless-stopped
+    mem_limit: 256m
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      - "traefik.http.middlewares.sec-headers.headers.stsSeconds=31536000"
+      - "traefik.http.middlewares.sec-headers.headers.stsIncludeSubdomains=true"
+      - "traefik.http.middlewares.sec-headers.headers.contentTypeNosniff=true"
+      - "traefik.http.middlewares.sec-headers.headers.frameDeny=false"
+      - "traefik.http.middlewares.sec-headers.headers.customFrameOptionsValue=SAMEORIGIN"
+      - "traefik.http.middlewares.sec-headers.headers.referrerPolicy=strict-origin-when-cross-origin"
+      - "traefik.http.middlewares.api-ratelimit.ratelimit.average=100"
+      - "traefik.http.middlewares.api-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.api-ratelimit.ratelimit.burst=30"
+      - "traefik.http.middlewares.login-ratelimit.ratelimit.average=10"
+      - "traefik.http.middlewares.login-ratelimit.ratelimit.period=1m"
+      - "traefik.http.middlewares.login-ratelimit.ratelimit.burst=5"
+      - "traefik.http.middlewares.api-inflight.inflightreq.amount=50"
+      - "traefik.http.middlewares.max-body.buffering.maxRequestBodyBytes=52428800"
+    logging: *default-logging
+
+  backend:
+    restart: unless-stopped
+    stop_grace_period: 45s
+    mem_limit: 1536m
+    environment:
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
+      GUNICORN_THREADS: ${GUNICORN_THREADS:-4}
+      GUNICORN_TIMEOUT: ${GUNICORN_TIMEOUT:-120}
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import socket; s=socket.create_connection(('127.0.0.1',8000),3); s.close()\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging: *default-logging
+
+  websocket:
+    restart: unless-stopped
+    stop_grace_period: 20s
+    mem_limit: 256m
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  queue-short:
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 768m
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  queue-long:
+    restart: unless-stopped
+    stop_grace_period: 120s
+    mem_limit: 768m
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  scheduler:
+    restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 384m
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  db:
+    image: mariadb:11.8
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 2560m
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      - --skip-innodb-read-only-compressed
+      - --innodb-buffer-pool-size=1280M
+      - --innodb-log-file-size=256M
+      - --max-connections=200
+      - --slow-query-log=1
+      - --long-query-time=2
+    logging: *default-logging
+
+  redis-cache:
+    restart: unless-stopped
+    mem_limit: 256m
+    command: ["redis-server", "--maxmemory", "192mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
+    logging: *default-logging
+
+  redis-queue:
+    restart: unless-stopped
+    mem_limit: 256m
+    command: ["redis-server", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
+    logging: *default-logging

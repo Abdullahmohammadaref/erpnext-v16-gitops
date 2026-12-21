@@ -1,0 +1,33 @@
+# Eval / dev 4 GB RAM tier (pair with 4 GB swapfile in bootstrap-server.sh).
+services:
+  backend:
+    mem_limit: 1024m
+    environment:
+      GUNICORN_WORKERS: 1
+      GUNICORN_THREADS: 4
+      GUNICORN_TIMEOUT: 120
+  websocket:
+    mem_limit: 192m
+  queue-short:
+    mem_limit: 384m
+  queue-long:
+    mem_limit: 512m
+  scheduler:
+    mem_limit: 256m
+  db:
+    mem_limit: 1280m
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      - --skip-innodb-read-only-compressed
+      - --innodb-buffer-pool-size=512M
+      - --innodb-log-file-size=128M
+      - --max-connections=100
+      - --slow-query-log=1
+      - --long-query-time=2
+  redis-cache:
+    mem_limit: 128m
+    command: ["redis-server", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
+  redis-queue:
+    mem_limit: 160m

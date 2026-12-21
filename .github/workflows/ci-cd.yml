@@ -1,0 +1,234 @@
+name: ERPNext v16 Hardened CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target_arch:
+        description: "Target architecture (amd64 or arm64)"
+        type: choice
+        options: [amd64, arm64]
+        default: amd64
+
+concurrency:
+  group: erpnext-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/erpnext-v16-custom
+  # Set repository variable FRAPPE_DOCKER_REF (40-char SHA) in GitHub Settings -> Actions -> Variables
+  FRAPPE_DOCKER_REF: ${{ vars.FRAPPE_DOCKER_REF }}
+  TARGET_ARCH: ${{ inputs.target_arch || vars.TARGET_ARCH || 'amd64' }}
+  FRAPPE_BRANCH: version-16
+  PYTHON_VERSION: "3.14"
+  NODE_VERSION: "24"
+  TRIVY_EXIT_CODE: "0"   # Change to "1" to block deploy on fixable CRITICAL CVEs
+
+jobs:
+  security-and-build:
+    runs-on: ${{ (inputs.target_arch || vars.TARGET_ARCH || 'amd64') == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_ref: ${{ steps.img.outputs.ref }}
+      image_tag: v16-${{ env.TARGET_ARCH }}-${{ github.sha }}
+      target_arch: ${{ env.TARGET_ARCH }}
+
+    steps:
+      # [VERIFY LIVE] Replace every @vX tag below with its immutable 40-char commit SHA (post CVE-2026-33634).
+      - name: Checkout GitOps repo
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret scan (Gitleaks)
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Convert & validate apps.jsonc
+        run: |
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            python3 scripts/build_apps_json.py --strict config/apps.jsonc apps.json
+          else
+            python3 scripts/build_apps_json.py config/apps.jsonc apps.json
+          fi
+
+      - name: Lint shell scripts (shellcheck)
+        run: |
+          sudo apt-get update -y && sudo apt-get install -y shellcheck
+          shellcheck -e SC1091 scripts/*.sh
+
+      - name: Validate Compose rendering against pinned frappe_docker
+        run: |
+          test -n "${{ env.FRAPPE_DOCKER_REF }}" || (echo "Set repo variable FRAPPE_DOCKER_REF!" >&2 && exit 1)
+          git init frappe_docker
+          git -C frappe_docker remote add origin https://github.com/frappe/frappe_docker.git
+          git -C frappe_docker fetch --depth 1 origin "${{ env.FRAPPE_DOCKER_REF }}"
+          git -C frappe_docker checkout "${{ env.FRAPPE_DOCKER_REF }}"
+          cp .env.example .env.ci
+          ARCH_FLAG=""
+          if [ "${{ env.TARGET_ARCH }}" = "arm64" ]; then
+            ARCH_FLAG="-f docker/compose.arm64.yaml"
+          fi
+          docker compose --env-file .env.ci \
+            -f frappe_docker/compose.yaml \
+            -f frappe_docker/overrides/compose.mariadb.yaml \
+            -f frappe_docker/overrides/compose.redis.yaml \
+            -f docker/compose.https.yaml \
+            -f docker/compose.override.yaml \
+            $ARCH_FLAG \
+            config --quiet
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Log in to GHCR (non-PR)
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lowercase image ref
+        id: img
+        run: echo "ref=$(echo '${{ env.IMAGE_NAME }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Build & push native immutable image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ./frappe_docker
+          file: ./frappe_docker/images/custom/Containerfile
+          platforms: linux/${{ env.TARGET_ARCH }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ${{ steps.img.outputs.ref }}:v16-${{ env.TARGET_ARCH }}-${{ github.sha }}
+          build-args: |
+            FRAPPE_PATH=https://github.com/frappe/frappe
+            FRAPPE_BRANCH=${{ env.FRAPPE_BRANCH }}
+            PYTHON_VERSION=${{ env.PYTHON_VERSION }}
+            NODE_VERSION=${{ env.NODE_VERSION }}
+          secrets: |
+            apps_json=./apps.json
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Trivy CVE scan (v0.36.0 — NEVER use @master!)
+        if: github.event_name != 'pull_request'
+        # [VERIFY LIVE] Pin full 40-char commit SHA of v0.36.0 release!
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: "${{ steps.img.outputs.ref }}:v16-${{ env.TARGET_ARCH }}-${{ github.sha }}"
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: ${{ env.TRIVY_EXIT_CODE }}
+
+  integration-tests:
+    needs: security-and-build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ${{ needs.security-and-build.outputs.target_arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+      packages: read
+    services:
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: ci_root_password
+        args: >-
+          --character-set-server=utf8mb4
+          --collation-server=utf8mb4_unicode_ci
+          --skip-character-set-client-handshake
+          --skip-innodb-read-only-compressed
+        ports: [3306:3306]
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+      redis-cache:
+        image: redis:7-alpine
+        ports: [6379:6379]
+        options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=5
+      redis-queue:
+        image: redis:7-alpine
+        ports: [6380:6379]
+        options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=5
+
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull immutable image
+        run: docker pull "${{ needs.security-and-build.outputs.image_ref }}:${{ needs.security-and-build.outputs.image_tag }}"
+
+      - name: Disposable site install & smoke/bench tests
+        run: |
+          docker run --rm --network host \
+            "${{ needs.security-and-build.outputs.image_ref }}:${{ needs.security-and-build.outputs.image_tag }}" \
+            bash -euo pipefail -c '
+              bench set-config -g db_host 127.0.0.1
+              bench set-config -g db_port 3306
+              bench set-config -g redis_cache redis://127.0.0.1:6379
+              bench set-config -g redis_queue redis://127.0.0.1:6380
+              bench set-config -g redis_socketio redis://127.0.0.1:6380
+
+              bench new-site test.localhost \
+                --mariadb-root-password ci_root_password \
+                --admin-password admin \
+                --mariadb-user-host-login-scope="%" \
+                --set-default
+
+              for app in erpnext payments telephony helpdesk posawesome optima_zatca; do
+                echo ">>> Installing $app"
+                bench --site test.localhost install-app "$app"
+              done
+
+              bench --site test.localhost list-apps
+              bench --site test.localhost set-config allow_tests true
+              bench --site test.localhost run-tests --app optima_zatca
+              bench --site test.localhost run-tests --app helpdesk
+            '
+
+  deploy-production:
+    needs: [security-and-build, integration-tests]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - name: Check if deploy target is configured
+        id: check
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "DEPLOY_HOST secret not set; CI-only mode complete."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Safe deploy over verified SSH
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          IMAGE_TAG: ${{ needs.security-and-build.outputs.image_tag }}
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          fingerprint: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
+          port: ${{ secrets.DEPLOY_PORT || 22 }}
+          script_stop: true
+          script: |
+            cd /opt/erpnext
+            git pull --ff-only origin main
+            ./scripts/deploy-safe.sh "${{ env.IMAGE_TAG }}"

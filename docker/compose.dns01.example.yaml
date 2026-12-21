@@ -1,0 +1,23 @@
+# Optional overlay for DNS-01 (use when port 80 is blocked or issuing wildcard certs).
+# Copy to docker/compose.dns01.yaml and replace DNS_PROVIDER + env vars per Traefik ACME docs.
+services:
+  proxy:
+    environment:
+      # Example (Cloudflare): CF_DNS_API_TOKEN=${CF_DNS_API_TOKEN}
+      # Example (DuckDNS):    DUCKDNS_TOKEN=${DUCKDNS_TOKEN}
+      DNS_PROVIDER_TOKEN: ${DNS_PROVIDER_TOKEN:?Set provider token}
+    command:
+      - --providers.docker=true
+      - --providers.docker.endpoint=tcp://docker-socket-proxy:2375
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.underscoreHeadersStrategy=delete
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.http.underscoreHeadersStrategy=delete
+      - --certificatesResolvers.main-resolver.acme.dnsChallenge=true
+      - --certificatesResolvers.main-resolver.acme.dnsChallenge.provider=REPLACE_PROVIDER
+      - --certificatesResolvers.main-resolver.acme.dnsChallenge.propagation.delayBeforeChecks=30
+      - --certificatesResolvers.main-resolver.acme.email=${LETSENCRYPT_EMAIL:?LETSENCRYPT_EMAIL not set}
+      - --certificatesResolvers.main-resolver.acme.storage=/letsencrypt/acme.json

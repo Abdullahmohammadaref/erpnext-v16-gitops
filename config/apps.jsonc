@@ -1,0 +1,50 @@
+[
+  // Production rule: pin EVERY entry to an immutable release tag or 40-char commit SHA.
+  // Run Phase 1 commands to populate [VERIFY LIVE] values before pushing to main.
+
+  // === Core ERPNext v16 ([VERIFY LIVE]: latest v16.x.x tag or 40-char SHA) ===
+  {
+    "url": "https://github.com/frappe/erpnext",
+    "branch": "v16.64.0"
+  },
+
+  // === Payments (v16, requires Python >= 3.14) ===
+  {
+    "url": "https://github.com/frappe/payments",
+    "branch": "v16.0.2"
+  },
+
+  // === Telephony (required by Helpdesk; NO tags — pin exact 40-char commit SHA!) ===
+  {
+    "url": "https://github.com/frappe/telephony",
+    "branch": "ce3eed5283b4145c4d9fd9e79f3fc24aff0a5896"
+  },
+
+  // === Frappe Helpdesk (v16.3.0 verified Dec 2026; confirm latest before pin) ===
+  {
+    "url": "https://github.com/frappe/helpdesk",
+    "branch": "v16.3.0"
+  },
+
+  // === POS Awesome (15.36.0+ supports both v15 & v16; pin exact release tag or SHA) ===
+  {
+    "url": "https://github.com/defendicon/POS-Awesome-V15.git",
+    "branch": "15.36.0"
+  },
+
+  // === Optima ZATCA Phase 1 & 2 (v16, Python 3.14 + Node 24+) ===
+  {
+    "url": "https://github.com/itsystematic/optima_zatca.git",
+    "branch": "42ed8b69516d7ea622312eae2e764050ef64fc0c"
+  }
+
+  // === DaaD Arabic Translation + Almarai Font + SAR Symbol (OPTIONAL) ===
+  // WARNING: Conflicting docs between DaaD README ("do NOT use with Optima ZATCA")
+  // and Optima ZATCA README (references DaaD). Keep disabled until staging verifies
+  // whether your pinned optima_zatca commit already bundles Arabic desk + Almarai font.
+  // ,
+  // {
+  //   "url": "https://github.com/itsystematic/daad.git",
+  //   "branch": "REPLACE_WITH_DAAD_40_CHAR_SHA"
+  // }
+]

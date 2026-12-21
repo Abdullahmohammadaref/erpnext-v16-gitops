@@ -1,0 +1,33 @@
+# Comfortable 12-16+ GB RAM production tier.
+services:
+  backend:
+    mem_limit: 3g
+    environment:
+      GUNICORN_WORKERS: 4
+      GUNICORN_THREADS: 4
+      GUNICORN_TIMEOUT: 120
+  websocket:
+    mem_limit: 512m
+  queue-short:
+    mem_limit: 1536m
+  queue-long:
+    mem_limit: 1536m
+  scheduler:
+    mem_limit: 512m
+  db:
+    mem_limit: 6g
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      - --skip-innodb-read-only-compressed
+      - --innodb-buffer-pool-size=3584M
+      - --innodb-log-file-size=512M
+      - --max-connections=300
+      - --slow-query-log=1
+      - --long-query-time=2
+  redis-cache:
+    mem_limit: 512m
+    command: ["redis-server", "--maxmemory", "384mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
+  redis-queue:
+    mem_limit: 512m

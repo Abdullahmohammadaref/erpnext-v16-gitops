@@ -1,0 +1,16 @@
+.env
+*.env
+!*.env.example
+apps.json
+frappe_docker/
+docker-compose.rendered.yml
+backups/
+secrets/
+*.sql
+*.sql.gz
+*.tar
+*.tar.gz
+*.gpg
+*.sha256
+site_config.json
+.DS_Store

@@ -1,0 +1,22 @@
+# Optional lightweight status page + alerting (Uptime Kuma bound to localhost only).
+# Access securely via SSH tunnel: ssh -L 3001:127.0.0.1:3001 user@server
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    mem_limit: 256m
+    ports:
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - uptime-kuma-data:/app/data
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+
+volumes:
+  uptime-kuma-data:

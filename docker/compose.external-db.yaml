@@ -1,0 +1,7 @@
+# Activated when USE_EXTERNAL_DB=true (omit upstream compose.mariadb.yaml during render).
+# Point DB_HOST and DB_PORT in .env to your managed MariaDB 11.8 host.
+services:
+  backend:
+    depends_on:
+      configurator:
+        condition: service_completed_successfully
