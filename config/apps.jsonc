@@ -14,10 +14,10 @@
     "branch": "v16.0.2"
   },
 
-  // === Telephony (required by Helpdesk; NO tags — pin exact 40-char commit SHA!) ===
+  // === Telephony (required by Helpdesk; upstream has NO tags — tracks develop, last verified ce3eed5283b4145c4d9fd9e79f3fc24aff0a5896) ===
   {
     "url": "https://github.com/frappe/telephony",
-    "branch": "ce3eed5283b4145c4d9fd9e79f3fc24aff0a5896"
+    "branch": "develop"
   },
 
   // === Frappe Helpdesk (v16.3.0 verified Dec 2026; confirm latest before pin) ===
@@ -35,7 +35,7 @@
   // === Optima ZATCA Phase 1 & 2 (v16, Python 3.14 + Node 24+) ===
   {
     "url": "https://github.com/itsystematic/optima_zatca.git",
-    "branch": "42ed8b69516d7ea622312eae2e764050ef64fc0c"
+    "branch": "v4.1.4"
   }
 
   // === DaaD Arabic Translation + Almarai Font + SAR Symbol (OPTIONAL) ===
