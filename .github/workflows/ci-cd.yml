@@ -33,6 +33,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      pull-requests: read
     outputs:
       image_ref: ${{ steps.img.outputs.ref }}
       image_tag: ${{ steps.img.outputs.tag }}
