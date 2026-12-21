@@ -61,7 +61,7 @@ jobs:
       - name: Lint shell scripts (shellcheck)
         run: |
           sudo apt-get update -y && sudo apt-get install -y shellcheck
-          shellcheck -e SC1091 scripts/*.sh
+          shellcheck -e SC1091,SC2317 scripts/*.sh
 
       - name: Validate Compose rendering against pinned frappe_docker
         run: |

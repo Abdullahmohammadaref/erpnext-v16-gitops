@@ -29,7 +29,8 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 
 # Import GPG public key into ephemeral keyring (private key stays offline!)
 export GNUPGHOME="$TMP_DIR/gnupg"
-mkdir -p -m 700 "$GNUPGHOME"
+mkdir -p "$GNUPGHOME"
+chmod 700 "$GNUPGHOME"
 gpg --batch --import "$BACKUP_GPG_PUBKEY_FILE"
 
 echo "=== [1/4] Running bench backup ($MODE) for $SITE_NAME ==="
