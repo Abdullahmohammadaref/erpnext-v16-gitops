@@ -1,0 +1,4 @@
+# In-stack MariaDB ARM64 platform override (included only when USE_EXTERNAL_DB=false).
+services:
+  db:
+    platform: linux/arm64

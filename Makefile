@@ -64,6 +64,17 @@ render-compose: clone-frappe-docker ## Render final docker-compose.rendered.yml 
 	if [ "$${TARGET_ARCH:-amd64}" = "arm64" ]; then \
 		FILES+=(-f docker/compose.arm64.yaml); \
 	fi; \
+	if [ "$${USE_EXTERNAL_DB:-false}" != "true" ]; then \
+		FILES+=(-f docker/compose.db.yaml); \
+		if [ "$${RAM_PROFILE:-8g}" = "4g" ]; then \
+			FILES+=(-f docker/compose.db-4g.yaml); \
+		elif [ "$${RAM_PROFILE:-8g}" = "16g" ]; then \
+			FILES+=(-f docker/compose.db-16g.yaml); \
+		fi; \
+		if [ "$${TARGET_ARCH:-amd64}" = "arm64" ]; then \
+			FILES+=(-f docker/compose.db-arm64.yaml); \
+		fi; \
+	fi; \
 	if [ "$${ENABLE_MONITORING:-false}" = "true" ]; then \
 		FILES+=(-f docker/compose.monitoring.yaml); \
 	fi; \
@@ -147,9 +158,9 @@ health: ## Run disk/inode/HTTPS/TLS health check
 	chmod +x scripts/check-health.sh && ./scripts/check-health.sh
 
 add-cron: ## Install backup + health cron jobs with safe PATH & flock
-	@(crontab -l 2>/dev/null | grep -vE 'backup-to-s3\.sh|check-health\.sh'; \
-	  echo "SHELL=/bin/bash"; \
+	@(echo "SHELL=/bin/bash"; \
 	  echo "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"; \
+	  crontab -l 2>/dev/null | grep -vE '^(SHELL=|PATH=)|backup-to-s3\.sh|check-health\.sh'; \
 	  echo "15 * * * * cd $(CURDIR) && ./scripts/backup-to-s3.sh db >> /var/log/erpnext/backup.log 2>&1"; \
 	  echo "30 2 * * * cd $(CURDIR) && ./scripts/backup-to-s3.sh full >> /var/log/erpnext/backup.log 2>&1"; \
 	  echo "*/15 * * * * cd $(CURDIR) && ./scripts/check-health.sh >> /var/log/erpnext/health.log 2>&1") | crontab -

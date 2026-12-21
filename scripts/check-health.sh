@@ -24,12 +24,20 @@ if ! curl -fsS -m 10 "https://${SITE_NAME}/api/method/ping" | grep -q "pong"; th
 fi
 
 # Dynamic TLS expiry check (safe across Let's Encrypt 90d -> 64d Feb 2027 -> 45d Feb 2028)
-EXP_DATE="$(echo | openssl s_client -servername "$SITE_NAME" -connect "${SITE_NAME}:443" 2>/dev/null | openssl x509 -noout -enddate | cut -d= -f2)"
-EXP_EPOCH="$(date -d "$EXP_DATE" +%s)"
-NOW_EPOCH="$(date +%s)"
-DAYS_LEFT="$(( (EXP_EPOCH - NOW_EPOCH) / 86400 ))"
-if [ "$DAYS_LEFT" -lt "${TLS_WARN_DAYS:-20}" ]; then
-  echo "ALERT: TLS cert for ${SITE_NAME} expires in ${DAYS_LEFT} days (${EXP_DATE})" >&2; FAIL=1
+EXP_DATE="$(echo | openssl s_client -servername "$SITE_NAME" -connect "${SITE_NAME}:443" 2>/dev/null | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2 || true)"
+if [ -z "$EXP_DATE" ]; then
+  echo "ALERT: Could not retrieve TLS certificate expiry for ${SITE_NAME}:443" >&2; FAIL=1
+else
+  EXP_EPOCH="$(date -d "$EXP_DATE" +%s 2>/dev/null || true)"
+  NOW_EPOCH="$(date +%s)"
+  if [ -z "$EXP_EPOCH" ]; then
+    echo "ALERT: Could not parse TLS expiry date '${EXP_DATE}' for ${SITE_NAME}" >&2; FAIL=1
+  else
+    DAYS_LEFT="$(( (EXP_EPOCH - NOW_EPOCH) / 86400 ))"
+    if [ "$DAYS_LEFT" -lt "${TLS_WARN_DAYS:-20}" ]; then
+      echo "ALERT: TLS cert for ${SITE_NAME} expires in ${DAYS_LEFT} days (${EXP_DATE})" >&2; FAIL=1
+    fi
+  fi
 fi
 
 if [ "$FAIL" -eq 0 ] && [ -n "${ALERT_HEALTHCHECK_URL:-}" ]; then

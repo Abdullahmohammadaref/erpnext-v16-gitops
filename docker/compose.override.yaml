@@ -83,23 +83,6 @@ services:
       - no-new-privileges:true
     logging: *default-logging
 
-  db:
-    image: mariadb:11.8
-    restart: unless-stopped
-    stop_grace_period: 60s
-    mem_limit: 2560m
-    command:
-      - --character-set-server=utf8mb4
-      - --collation-server=utf8mb4_unicode_ci
-      - --skip-character-set-client-handshake
-      - --skip-innodb-read-only-compressed
-      - --innodb-buffer-pool-size=1280M
-      - --innodb-log-file-size=256M
-      - --max-connections=200
-      - --slow-query-log=1
-      - --long-query-time=2
-    logging: *default-logging
-
   redis-cache:
     restart: unless-stopped
     mem_limit: 256m

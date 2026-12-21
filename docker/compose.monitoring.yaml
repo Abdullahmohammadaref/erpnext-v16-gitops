@@ -2,7 +2,8 @@
 # Access securely via SSH tunnel: ssh -L 3001:127.0.0.1:3001 user@server
 services:
   uptime-kuma:
-    image: louislam/uptime-kuma:1
+    # Full :2 tag is only needed for Browser Engine / embedded MariaDB.
+    image: louislam/uptime-kuma:2-slim
     profiles: ["monitoring"]
     restart: unless-stopped
     mem_limit: 256m
